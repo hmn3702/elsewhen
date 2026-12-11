@@ -187,6 +187,12 @@ button{font-family:var(--font-interface);font-size:14px;cursor:pointer}
 .status{font-size:12px;color:var(--text-muted);margin-top:10px;min-height:1.5em}
 .status.warn{color:var(--focus)}
 
+/* Sync */
+.syncpanel{font-size:13px;color:var(--text-muted);margin-top:8px;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.syncrow{display:flex;gap:6px}
+.syncpanel input{font-family:var(--font-interface);font-size:14px;padding:8px 10px;border:1px solid var(--button-border);border-radius:3px;background:#fff;color:var(--text-primary);width:230px}
+.syncerr{color:var(--focus);width:100%}
+
 /* Footer */
 footer{text-align:center;margin:64px 0 4px;color:var(--text-footer)}
 footer .tags{font-size:11px;letter-spacing:2px}
@@ -269,6 +275,7 @@ footer .line{font-family:var(--font-editorial);font-style:italic;font-size:17px;
     <button class="btn" id="resetDay">Làm mới ngày này</button>
   </div>
   <div class="status" id="status" role="status"></div>
+  <div class="syncpanel" id="syncPanel"></div>
 
   <footer><svg class="sticker" style="top:-58px;right:10px;width:76px;transform:rotate(-6deg)" viewBox="0 0 64 64" aria-hidden="true"><g stroke="#8A5424" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><circle cx="49.0" cy="33.0" r="8" fill="#D98B3A"/><circle cx="46.7" cy="41.5" r="8" fill="#D98B3A"/><circle cx="40.5" cy="47.7" r="8" fill="#D98B3A"/><circle cx="32.0" cy="50.0" r="8" fill="#D98B3A"/><circle cx="23.5" cy="47.7" r="8" fill="#D98B3A"/><circle cx="17.3" cy="41.5" r="8" fill="#D98B3A"/><circle cx="15.0" cy="33.0" r="8" fill="#D98B3A"/><circle cx="17.3" cy="24.5" r="8" fill="#D98B3A"/><circle cx="23.5" cy="18.3" r="8" fill="#D98B3A"/><circle cx="32.0" cy="16.0" r="8" fill="#D98B3A"/><circle cx="40.5" cy="18.3" r="8" fill="#D98B3A"/><circle cx="46.7" cy="24.5" r="8" fill="#D98B3A"/><circle cx="21" cy="21" r="4.5" fill="#F3C77E"/><circle cx="43" cy="21" r="4.5" fill="#F3C77E"/><circle cx="32" cy="33" r="15" fill="#F6D08A"/><ellipse cx="32" cy="39" rx="7" ry="5" fill="#FFF1D6"/></g><circle cx="26.5" cy="31" r="1.9" fill="#3B2F30"/><circle cx="37.5" cy="31" r="1.9" fill="#3B2F30"/><path d="M29.5 36h5l-2.5 2.5z" fill="#8E3544"/><path d="M32 38.5v1.5M29 41c1.5 1 4.5 1 6 0" stroke="#3B2F30" stroke-width="1.2" fill="none" stroke-linecap="round"/><circle cx="23" cy="37" r="2.3" fill="#F2A0A8"/><circle cx="41" cy="37" r="2.3" fill="#F2A0A8"/></svg><svg class="sticker hide-sm" style="top:-46px;left:6%;width:52px;transform:rotate(14deg)" viewBox="0 0 64 64" aria-hidden="true"><g stroke="#8E3544" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M32 30C25 13 7 11 8 24c1 8 13 10 24 7z" fill="#F2B9C6"/><path d="M32 30C39 13 57 11 56 24c-1 8-13 10-24 7z" fill="#F2B9C6"/><path d="M32 33c-8 2-19 6-15 14 3 6 11 1 15-10z" fill="#E68C9C"/><path d="M32 33c8 2 19 6 15 14-3 6-11 1-15-10z" fill="#E68C9C"/><path d="M31 23c-2-5-5-8-8-9M33 23c2-5 5-8 8-9" fill="none"/></g><ellipse cx="32" cy="33" rx="2.6" ry="11" fill="#8E3544"/><g fill="#fff" opacity=".85"><circle cx="17" cy="21" r="2.4"/><circle cx="47" cy="21" r="2.4"/><circle cx="23" cy="41" r="1.7"/><circle cx="41" cy="41" r="1.7"/></g><circle cx="23" cy="14" r="1.6" fill="#8E3544"/><circle cx="41" cy="14" r="1.6" fill="#8E3544"/></svg>
     <div class="tags">BOOKS · TAROT · MUSIC · DORAN · KANAVI · LITTLE JOYS</div>
@@ -325,6 +332,7 @@ function save(){
   return persistent;
 }
 function showStatus(){
+  if(window.Sync && Sync.active()) return Sync.showState();
   const el = document.getElementById("status");
   if(persistent){ el.textContent = "Đã lưu trên thiết bị này."; el.className = "status"; }
   else { el.textContent = "Đang dùng bộ nhớ phiên này — hãy xuất nhật ký trước khi đóng."; el.className = "status warn"; }
@@ -340,13 +348,19 @@ const isDateKey = s => /^\d{4}-\d{2}-\d{2}$/.test(s) && iso(parse(s)) === s;
 let selected = todayIso();
 
 function emptyDay(){ return {done:{}, skipped:{}, mood:"", energy:null, note:""}; }
-function getDay(k){ return data.days[k] || emptyDay(); }
-function ensureDay(k){ if(!data.days[k]) data.days[k] = emptyDay(); return data.days[k]; }
+function live(rec){ return rec && !rec.deleted ? rec : null; }
+function getDay(k){ return live(data.days[k]) || emptyDay(); }
+function ensureDay(k){ if(!live(data.days[k])) data.days[k] = emptyDay(); return data.days[k]; }
+function touch(k){
+  const rec = data.days[k]; if(rec) rec.updatedAt = Date.now();
+  data.meta.dirty = data.meta.dirty || {}; data.meta.dirty[k] = true;
+}
 function hasData(rec){
+  rec = live(rec);
   return !!rec && (Object.values(rec.done||{}).some(Boolean) || Object.values(rec.skipped||{}).some(Boolean) || !!rec.mood || rec.energy != null || !!(rec.note||"").trim());
 }
 function progressOf(rec){
-  rec = rec || emptyDay();
+  rec = live(rec) || emptyDay();
   const active = ALL_IDS.filter(id => !(rec.skipped||{})[id]);
   const done = active.filter(id => (rec.done||{})[id]).length;
   const total = active.length;
@@ -378,14 +392,14 @@ function buildChecklist(){
     const rec = ensureDay(selected);
     rec.done[id] = e.target.checked;
     if(e.target.checked) delete rec.skipped[id];
-    save(); render();
+    touch(selected); save(); render(); Sync.push();
   });
   wrap.addEventListener("click", e => {
     const id = e.target.dataset && e.target.dataset.skip; if(!id) return;
     const rec = ensureDay(selected);
     rec.skipped[id] = !rec.skipped[id];
     if(rec.skipped[id]) rec.done[id] = false;
-    save(); render();
+    touch(selected); save(); render(); Sync.push();
   });
 }
 
@@ -481,14 +495,128 @@ $("exportTxt").addEventListener("click", () => {
 
 $("resetDay").addEventListener("click", () => {
   if(!confirm("Xác nhận xóa ngày này?")) return;
-  delete data.days[selected];
-  save(); render();
+  data.days[selected] = {deleted:true};
+  touch(selected); save(); render(); Sync.push();
 });
+
+
+/* ===== Online sync (Supabase RPC, protected by a per-device sync code) ===== */
+const SUPABASE_URL = "https://mjalmzeuhyzcagmsjyvz.supabase.co";
+const SUPABASE_KEY = "sb_publishable_yuw0wNfxdCeQlXgx7mtCUA_RJcrguGE";
+const CODE_KEY = "elsewhen-sync-code";
+const Sync = window.Sync = (function(){
+  let code = null, state = "idle", lastOk = null, timer = null, busy = false;
+  try{ code = localStorage.getItem(CODE_KEY); }catch(e){}
+  async function rpc(fn, body){
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+      method:"POST",
+      headers:{"Content-Type":"application/json", apikey:SUPABASE_KEY},
+      body: JSON.stringify(body)
+    });
+    if(!r.ok){ const t = await r.text(); const err = new Error(t); err.auth = /invalid sync code/.test(t); throw err; }
+    return r.json();
+  }
+  function setState(s){ state = s; showState(); }
+  function showState(){
+    const el = $("status");
+    if(!active()){ el.className = "status"; return; }
+    const t = lastOk ? lastOk.toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit"}) : "";
+    const msg = {
+      idle: lastOk ? `Đã đồng bộ online lúc ${t}.` : "Đã kết nối đồng bộ.",
+      syncing: "Đang đồng bộ…",
+      offline: "Chưa đồng bộ được (mất mạng?). Đã lưu trên máy này, sẽ tự thử lại.",
+      error: "Đồng bộ lỗi. Đã lưu trên máy này, sẽ tự thử lại."
+    }[state];
+    el.textContent = msg;
+    el.className = "status" + (state === "offline" || state === "error" ? " warn" : "");
+  }
+  function active(){ return !!code; }
+  function dirtyDays(){ return Object.keys((data.meta && data.meta.dirty) || {}); }
+  async function pushNow(){
+    if(!code || busy) return;
+    const days = dirtyDays(); if(!days.length){ setState("idle"); return; }
+    busy = true; setState("syncing");
+    try{
+      for(const k of days){
+        const rec = data.days[k];
+        const payload = !rec || rec.deleted ? null : {done:rec.done||{}, skipped:rec.skipped||{}};
+        await rpc("elsewhen_save_day", {p_code:code, p_day:k, p_data:payload, p_updated_at:(rec && rec.updatedAt) || Date.now()});
+        delete data.meta.dirty[k];
+      }
+      save(); lastOk = new Date(); setState("idle");
+    }catch(e){
+      if(e.auth){ disconnect("Mã đồng bộ không còn đúng. Hãy nhập lại."); }
+      else setState(navigator.onLine === false ? "offline" : "error");
+    }finally{ busy = false; }
+  }
+  function push(){ if(!code) return; clearTimeout(timer); timer = setTimeout(pushNow, 600); }
+  async function pull(){
+    if(!code || busy) return;
+    busy = true; setState("syncing");
+    try{
+      const remote = await rpc("elsewhen_load", {p_code:code}) || {};
+      for(const [k, r] of Object.entries(remote)){
+        if(!isDateKey(k)) continue;
+        const local = data.days[k];
+        const rTime = Number(r.updatedAt) || 0, lTime = (local && local.updatedAt) || 0;
+        if(!local || rTime > lTime){
+          data.days[k] = r.deleted ? {deleted:true, updatedAt:rTime} : {done:r.done||{}, skipped:r.skipped||{}, mood:"", energy:null, note:"", updatedAt:rTime};
+          if(data.meta.dirty) delete data.meta.dirty[k];
+        }else if(lTime > rTime){
+          data.meta.dirty = data.meta.dirty || {}; data.meta.dirty[k] = true;
+        }
+      }
+      // local days the server has never seen
+      for(const k of Object.keys(data.days)) if(!(k in remote) && hasData(data.days[k])){
+        if(!data.days[k].updatedAt) data.days[k].updatedAt = Date.now();
+        data.meta.dirty = data.meta.dirty || {}; data.meta.dirty[k] = true;
+      }
+      save(); render(); lastOk = new Date(); busy = false;
+      await pushNow();
+      return true;
+    }catch(e){
+      busy = false;
+      if(e.auth){ disconnect("Mã đồng bộ không đúng."); return false; }
+      setState(navigator.onLine === false ? "offline" : "error"); return true;
+    }
+  }
+  function disconnect(msg){
+    code = null; try{ localStorage.removeItem(CODE_KEY); }catch(e){}
+    renderPanel(msg || "");
+    showStatus();
+  }
+  async function connect(c){
+    c = (c || "").trim().toLowerCase();
+    if(c.length < 16){ renderPanel("Mã quá ngắn."); return; }
+    code = c;
+    const ok = await pull();
+    if(ok){ try{ localStorage.setItem(CODE_KEY, c); }catch(e){} renderPanel(""); }
+  }
+  function renderPanel(err){
+    const p = $("syncPanel");
+    if(code){
+      p.innerHTML = `<span>☁ Đồng bộ online đang bật trên máy này.</span> <button class="linkbtn" id="syncOff">Ngắt trên máy này</button>`;
+      $("syncOff").onclick = () => { if(confirm("Ngắt đồng bộ trên máy này? Dữ liệu online vẫn giữ nguyên.")) disconnect(""); };
+    }else{
+      p.innerHTML = `<label for="syncCode">☁ Nhập mã đồng bộ để xem checklist trên mọi máy:</label>
+        <span class="syncrow"><input id="syncCode" type="password" autocomplete="off" spellcheck="false" placeholder="xxxxx-xxxxx-xxxxx-xxxxx">
+        <button class="btn" id="syncGo">Kết nối</button></span>${err ? `<span class="syncerr">${err}</span>` : ""}`;
+      $("syncGo").onclick = () => connect($("syncCode").value);
+      $("syncCode").addEventListener("keydown", e => { if(e.key === "Enter") connect(e.target.value); });
+    }
+  }
+  window.addEventListener("online", () => { pull(); });
+  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") pull(); });
+  window.addEventListener("focus", () => pull());
+  setInterval(() => { if(dirtyDays().length) pushNow(); }, 30000);
+  return {push, pull, active, showState, renderPanel};
+})();
 
 /* ===== Init ===== */
 load();
 buildChecklist();
 render(); showStatus();
+Sync.renderPanel(""); if(Sync.active()) Sync.pull();
 })();
 </script>
 </body>
